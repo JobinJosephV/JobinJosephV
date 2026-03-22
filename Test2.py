@@ -529,15 +529,23 @@ def process_file(file_path: str, raw_content: str) -> list[dict]:
             diag(f"    Columns:   {view_columns[:8]}{'...' if len(view_columns) > 8 else ''}")
             diag("")
 
-            # Build rows
+            # Build rows — each column gets a row, with view names cycling
+            # to fill all rows (all columns come from the same set of views)
             n_rows = max(len(view_names), len(view_columns), 1)
 
             for i in range(n_rows):
+                # Cycle view names: if there are 3 views and 10 columns,
+                # views repeat as V1,V2,V3,V1,V2,V3,V1,V2,V3,V1
+                if view_names:
+                    vn = view_names[i % len(view_names)]
+                else:
+                    vn = ""
+
                 rows.append({
                     "Job/Sequence Name": job_name if i == 0 else "",
                     "Stage Name":        stage_name if i == 0 else "",
                     "SQL Query":         sql if i == 0 else "",
-                    "View Name":         view_names[i] if i < len(view_names) else "",
+                    "View Name":         vn,
                     "View Column":       view_columns[i] if i < len(view_columns) else "",
                 })
 
