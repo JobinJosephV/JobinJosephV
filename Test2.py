@@ -274,7 +274,9 @@ def parse_views_and_columns_from_sql(sql: str) -> tuple[str, list[str]]:
     norm = re.sub(r"/\*.*?\*/", " ", norm, flags=re.DOTALL)
     norm = re.sub(r"\s+", " ", norm)
 
-    # ── View / table names from FROM and JOIN ────────────────────────────────
+    # ── View / table names from FROM and JOIN (depth-aware) ────────────────
+    # Only extract tables at parenthesis depth 0 so that tables referenced
+    # inside subqueries (e.g. SELECT x FROM dual inside a CASE) are excluded.
     _NAME_PART = r'(?:#\$[\w]+#|"[^"]+"|[A-Za-z_][\w$#]*)'
 
     from_pattern = re.compile(
@@ -285,9 +287,28 @@ def parse_views_and_columns_from_sql(sql: str) -> tuple[str, list[str]]:
         re.IGNORECASE,
     )
 
+    # Build a depth map: for each character position, what is the paren depth?
+    depth_at: list[int] = []
+    d = 0
+    in_string = False
+    for ch in norm:
+        if ch == "'" and not in_string:
+            in_string = True
+        elif ch == "'" and in_string:
+            in_string = False
+        elif not in_string:
+            if ch == "(":
+                d += 1
+            elif ch == ")":
+                d -= 1
+        depth_at.append(d)
+
     seen_tables: set[str] = set()
     tables: list[str] = []
     for m in from_pattern.finditer(norm):
+        # Only accept matches where FROM/JOIN starts at depth 0
+        if depth_at[m.start()] != 0:
+            continue
         raw_name = m.group(1).strip()
         clean = re.sub(r"\s*\.\s*", ".", raw_name)
         key = clean.upper().replace('"', '')
@@ -298,13 +319,23 @@ def parse_views_and_columns_from_sql(sql: str) -> tuple[str, list[str]]:
     # ── Column names from SELECT … FROM (depth-aware) ────────────────────
     raw_columns = _extract_select_columns_depth_aware(norm)
 
-    clean_cols: list[str] = []
+    # Keep ALL expressions to preserve positional alignment with views.
+    # Real column references → cleaned name (e.g. "t1.ACCT_NBR AS x" → "ACCT_NBR")
+    # Non-column expressions → raw expression text so the user can see what's there
+    #   (literals like 0, 'N'; CASE expressions; function calls; subqueries)
+    result_cols: list[str] = []
     for expr in raw_columns:
         col = _clean_column_expr(expr)
         if col:
-            clean_cols.append(col)
+            result_cols.append(col)
+        else:
+            # Keep raw expression (truncated for readability)
+            raw = expr.strip()
+            if len(raw) > 120:
+                raw = raw[:117] + "..."
+            result_cols.append(raw)
 
-    return (tables, clean_cols)
+    return (tables, result_cols)
 
 
 def _clean_column_expr(expr: str) -> str:
