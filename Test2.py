@@ -319,23 +319,16 @@ def parse_views_and_columns_from_sql(sql: str) -> tuple[str, list[str]]:
     # ── Column names from SELECT … FROM (depth-aware) ────────────────────
     raw_columns = _extract_select_columns_depth_aware(norm)
 
-    # Keep ALL expressions to preserve positional alignment with views.
-    # Real column references → cleaned name (e.g. "t1.ACCT_NBR AS x" → "ACCT_NBR")
-    # Non-column expressions → raw expression text so the user can see what's there
-    #   (literals like 0, 'N'; CASE expressions; function calls; subqueries)
-    result_cols: list[str] = []
+    # Filter: real column references → cleaned name; non-columns → removed.
+    # Non-column expressions (literals, CASE, functions, subqueries) are
+    # dropped entirely to keep the output clean.
+    clean_cols: list[str] = []
     for expr in raw_columns:
         col = _clean_column_expr(expr)
         if col:
-            result_cols.append(col)
-        else:
-            # Keep raw expression (truncated for readability)
-            raw = expr.strip()
-            if len(raw) > 120:
-                raw = raw[:117] + "..."
-            result_cols.append(raw)
+            clean_cols.append(col)
 
-    return (tables, result_cols)
+    return (tables, clean_cols)
 
 
 def _clean_column_expr(expr: str) -> str:
